@@ -1,0 +1,965 @@
+// What this file does:
+// Defines the multi-tenant CRM relational model used by Prisma Client.
+// What calls it:
+// `prisma generate`, `prisma db push`, and repository code in `src/repositories/*`.
+// What it calls:
+// PostgreSQL through Prisma's migration/introspection engine.
+// Junior gotcha:
+// Adding `tenantId` fields is not enough; every repository query must also filter by tenant.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum PlatformRole {
+  USER
+  PLATFORM_ADMIN
+}
+
+enum OrgRole {
+  OWNER
+  ADMIN
+  SALES_MANAGER
+  SALES_REP
+  READ_ONLY
+}
+
+enum EntityType {
+  LEAD
+  CONTACT
+  DEAL
+}
+
+enum LeadStatus {
+  NEW
+  WORKING
+  QUALIFIED
+  DISQUALIFIED
+  CONVERTED
+}
+
+enum DealStatus {
+  OPEN
+  WON
+  LOST
+}
+
+enum ActivityType {
+  CALL
+  EMAIL
+  MEETING
+  TASK
+}
+
+enum ActivityStatus {
+  OPEN
+  DONE
+  CANCELED
+}
+
+enum CustomFieldType {
+  TEXT
+  NUMBER
+  DATE
+  BOOLEAN
+  SELECT
+}
+
+enum ExportStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum ImportStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum ImportRowStatus {
+  PENDING
+  IMPORTED
+  FAILED
+}
+
+enum ForecastCategory {
+  PIPELINE
+  BEST_CASE
+  COMMIT
+  OMITTED
+}
+
+enum RecordShareAccess {
+  READ
+  WRITE
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELED
+}
+
+enum DomainEventType {
+  LEAD_CREATED
+  DEAL_WON
+  IMPORT_COMPLETED
+  RECORD_MERGED
+}
+
+enum DomainEventStatus {
+  PENDING
+  RUNNING
+  PUBLISHED
+  FAILED
+}
+
+enum WebhookSubscriptionStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum WebhookDeliveryStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+enum NotificationType {
+  WORKFLOW
+  ACTIVITY_REMINDER
+  APPROVAL_REMINDER
+  SYSTEM
+}
+
+enum WorkflowActionType {
+  CREATE_NOTIFICATION
+  CREATE_ACTIVITY
+}
+
+model Tenant {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  memberships            TenantMembership[]
+  sessions               AuthSession[]
+  teams                  Team[]
+  territories            Territory[]
+  leads                  Lead[]
+  leadConversions        LeadConversion[]
+  contacts               Contact[]
+  pipelines              Pipeline[]
+  stages                 PipelineStage[]
+  deals                  Deal[]
+  activities             Activity[]
+  notes                  Note[]
+  customFieldDefinitions CustomFieldDefinition[]
+  customFieldValues      CustomFieldValue[]
+  savedViews             SavedView[]
+  exportJobs             ExportJob[]
+  importJobs             ImportJob[]
+  importJobRows          ImportJobRow[]
+  salesQuotas            SalesQuota[]
+  recordShares           RecordShare[]
+  products               Product[]
+  dealLineItems          DealLineItem[]
+  dealApprovalRequests   DealApprovalRequest[]
+  recordMerges           RecordMerge[]
+  domainEvents           DomainEvent[]
+  webhookSubscriptions   WebhookSubscription[]
+  webhookDeliveries      WebhookDelivery[]
+  apiTokens              ApiToken[]
+  workflowRules          WorkflowRule[]
+  notifications          Notification[]
+  searchDocuments        SearchDocument[]
+  featureFlags           FeatureFlag[]
+  retentionHolds         RetentionHold[]
+  auditLogs              AuditLog[]
+}
+
+model User {
+  id           String       @id @default(cuid())
+  email        String       @unique
+  name         String
+  platformRole PlatformRole @default(USER)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  memberships TenantMembership[]
+  teamMemberships TeamMembership[]
+  managedTeams Team[]             @relation("TeamManager")
+  sessions    AuthSession[]
+  apiTokens   ApiToken[]          @relation("ApiTokenCreator")
+  ownedLeads  Lead[]             @relation("LeadOwner")
+  convertedLeads LeadConversion[] @relation("LeadConvertedBy")
+  contacts    Contact[]          @relation("ContactOwner")
+  deals       Deal[]             @relation("DealOwner")
+  activities  Activity[]         @relation("ActivityAssignee")
+  notes       Note[]             @relation("NoteAuthor")
+  notifications Notification[]   @relation("NotificationRecipient")
+  savedViews  SavedView[]        @relation("SavedViewOwner")
+  exportJobs  ExportJob[]        @relation("ExportRequester")
+  importJobs  ImportJob[]        @relation("ImportRequester")
+  salesQuotas SalesQuota[]       @relation("QuotaUser")
+  recordSharesCreated RecordShare[] @relation("RecordShareCreator")
+  recordSharesReceived RecordShare[] @relation("RecordShareUser")
+  approvalRequests DealApprovalRequest[] @relation("ApprovalRequester")
+  approvalReviews DealApprovalRequest[] @relation("ApprovalReviewer")
+  recordMerges RecordMerge[] @relation("RecordMergeActor")
+  webhookSubscriptions WebhookSubscription[] @relation("WebhookCreator")
+  workflowRulesCreated WorkflowRule[] @relation("WorkflowRuleCreator")
+  featureFlagsCreated FeatureFlag[] @relation("FeatureFlagCreator")
+  retentionHoldsCreated RetentionHold[] @relation("RetentionHoldCreator")
+  auditLogs   AuditLog[]         @relation("AuditActor")
+}
+
+model Team {
+  id            String   @id @default(cuid())
+  tenantId      String
+  parentTeamId  String?
+  managerUserId String?
+  name          String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  deletedAt     DateTime?
+
+  tenant       Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  parent       Team?            @relation("TeamHierarchy", fields: [parentTeamId], references: [id])
+  children     Team[]           @relation("TeamHierarchy")
+  manager      User?            @relation("TeamManager", fields: [managerUserId], references: [id])
+  memberships  TeamMembership[]
+  territories  Territory[]
+  salesQuotas  SalesQuota[]
+  recordShares RecordShare[]
+
+  // ⚠️ SENIOR NOTE: Team hierarchy is tenant-owned configuration; parentTeamId must never point across tenants.
+  @@index([tenantId, parentTeamId])
+  @@index([tenantId, managerUserId])
+}
+
+model TeamMembership {
+  id        String   @id @default(cuid())
+  tenantId  String
+  teamId    String
+  userId    String
+  createdAt DateTime @default(now())
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, teamId, userId])
+  @@index([tenantId, userId])
+}
+
+model Territory {
+  id        String   @id @default(cuid())
+  tenantId  String
+  teamId    String
+  name      String
+  rules     Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  team   Team   @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, teamId])
+}
+
+model TenantMembership {
+  id        String   @id @default(cuid())
+  tenantId  String
+  userId    String
+  role      OrgRole
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, userId])
+  @@index([userId])
+}
+
+model AuthSession {
+  id        String   @id @default(cuid())
+  userId    String
+  tenantId  String
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, tenantId])
+  @@index([expiresAt])
+}
+
+model ApiToken {
+  id         String   @id @default(cuid())
+  tenantId   String
+  createdById String
+  name       String
+  tokenHash  String   @unique
+  lastFour   String
+  scopes     String[]
+  issuedRole OrgRole
+  expiresAt  DateTime?
+  revokedAt  DateTime?
+  lastUsedAt DateTime?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBy User   @relation("ApiTokenCreator", fields: [createdById], references: [id])
+
+  @@index([tenantId, revokedAt])
+  @@index([tenantId, createdById])
+}
+
+model Lead {
+  id             String     @id @default(cuid())
+  tenantId       String
+  ownerId        String
+  firstName      String
+  lastName       String
+  companyName    String?
+  email          String?
+  phone          String?
+  source         String?
+  status         LeadStatus @default(NEW)
+  estimatedValue Decimal    @default(0) @db.Decimal(12, 2)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+  deletedAt      DateTime?
+  deletedById    String?
+
+  tenant            Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  owner             User               @relation("LeadOwner", fields: [ownerId], references: [id])
+  contacts          Contact[]
+  deals             Deal[]
+  conversion        LeadConversion?
+  recordShares      RecordShare[]      @relation("LeadRecordShares")
+
+  // ⚠️ SENIOR NOTE: These indexes match list filters and reports; without tenant-first indexes, large customers
+  // can turn common CRM searches into table scans.
+  @@index([tenantId, status, createdAt])
+  @@index([tenantId, ownerId])
+  @@index([tenantId, email])
+  @@index([tenantId, deletedAt])
+}
+
+model LeadConversion {
+  id            String   @id @default(cuid())
+  tenantId      String
+  leadId        String   @unique
+  contactId     String
+  dealId        String?
+  convertedById String
+  createdAt     DateTime @default(now())
+
+  tenant      Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  lead        Lead    @relation(fields: [leadId], references: [id])
+  contact     Contact @relation(fields: [contactId], references: [id])
+  deal        Deal?   @relation(fields: [dealId], references: [id])
+  convertedBy User    @relation("LeadConvertedBy", fields: [convertedById], references: [id])
+
+  @@unique([tenantId, leadId])
+  @@index([tenantId, contactId])
+}
+
+model Contact {
+  id          String   @id @default(cuid())
+  tenantId    String
+  ownerId     String
+  leadId      String?
+  firstName   String
+  lastName    String
+  email       String?
+  phone       String?
+  companyName String?
+  title       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  deletedAt   DateTime?
+  deletedById String?
+
+  tenant            Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  owner             User               @relation("ContactOwner", fields: [ownerId], references: [id])
+  lead              Lead?              @relation(fields: [leadId], references: [id])
+  deals             Deal[]
+  conversions       LeadConversion[]
+  recordShares      RecordShare[]      @relation("ContactRecordShares")
+
+  @@index([tenantId, ownerId])
+  @@index([tenantId, email])
+  @@index([tenantId, companyName])
+  @@index([tenantId, deletedAt])
+}
+
+model Pipeline {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  stages PipelineStage[]
+  deals  Deal[]
+
+  @@index([tenantId, isDefault])
+}
+
+model PipelineStage {
+  id           String   @id @default(cuid())
+  tenantId     String
+  pipelineId   String
+  name         String
+  sortOrder    Int
+  probability  Int      @default(0)
+  isClosedWon  Boolean  @default(false)
+  isClosedLost Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  pipeline Pipeline @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  deals    Deal[]
+
+  @@unique([pipelineId, sortOrder])
+  @@index([tenantId, pipelineId, sortOrder])
+}
+
+model Deal {
+  id                String     @id @default(cuid())
+  tenantId          String
+  ownerId           String
+  pipelineId        String
+  stageId           String
+  contactId         String?
+  leadId            String?
+  name              String
+  amount            Decimal    @default(0) @db.Decimal(12, 2)
+  status            DealStatus @default(OPEN)
+  forecastCategory  ForecastCategory @default(PIPELINE)
+  expectedCloseDate DateTime?
+  wonAt             DateTime?
+  lostAt            DateTime?
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+  deletedAt         DateTime?
+  deletedById       String?
+
+  tenant            Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  owner             User               @relation("DealOwner", fields: [ownerId], references: [id])
+  pipeline          Pipeline           @relation(fields: [pipelineId], references: [id])
+  stage             PipelineStage      @relation(fields: [stageId], references: [id])
+  contact           Contact?           @relation(fields: [contactId], references: [id])
+  lead              Lead?              @relation(fields: [leadId], references: [id])
+  conversions       LeadConversion[]
+  recordShares      RecordShare[]      @relation("DealRecordShares")
+  lineItems         DealLineItem[]
+  approvalRequests  DealApprovalRequest[]
+
+  @@index([tenantId, status, expectedCloseDate])
+  @@index([tenantId, ownerId])
+  @@index([tenantId, pipelineId, stageId])
+  @@index([tenantId, forecastCategory, expectedCloseDate])
+  @@index([tenantId, deletedAt])
+}
+
+model Product {
+  id          String   @id @default(cuid())
+  tenantId    String
+  sku         String?
+  name        String
+  unitPrice   Decimal  @db.Decimal(12, 2)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  deletedAt   DateTime?
+
+  tenant    Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  lineItems DealLineItem[]
+
+  // ⚠️ SENIOR NOTE: Products are tenant-scoped catalog data; a SKU that is unique globally would leak
+  // assumptions between customers with different product catalogs.
+  @@unique([tenantId, sku])
+  @@index([tenantId, isActive, name])
+}
+
+model DealLineItem {
+  id              String   @id @default(cuid())
+  tenantId        String
+  dealId          String
+  productId       String?
+  name            String
+  quantity        Decimal  @db.Decimal(12, 2)
+  unitPrice       Decimal  @db.Decimal(12, 2)
+  discountPercent Decimal  @default(0) @db.Decimal(5, 2)
+  lineTotal       Decimal  @db.Decimal(12, 2)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  deal    Deal     @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  product Product? @relation(fields: [productId], references: [id])
+
+  // ⚠️ SENIOR NOTE: Deal amount is derived from line items in service transactions. Updating this table
+  // without recalculating `Deal.amount` creates stale forecasting and approval decisions.
+  @@index([tenantId, dealId])
+  @@index([tenantId, productId])
+}
+
+model DealApprovalRequest {
+  id                          String         @id @default(cuid())
+  tenantId                    String
+  dealId                      String
+  requestedById               String
+  reviewerId                  String?
+  status                      ApprovalStatus @default(PENDING)
+  policyReasons               Json
+  requestedAmount             Decimal        @db.Decimal(12, 2)
+  requestedMaxDiscountPercent Decimal        @db.Decimal(5, 2)
+  requestComment              String?
+  decisionComment             String?
+  lastReminderAt              DateTime?
+  decidedAt                   DateTime?
+  createdAt                   DateTime       @default(now())
+  updatedAt                   DateTime       @updatedAt
+
+  tenant      Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  deal        Deal   @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  requestedBy User   @relation("ApprovalRequester", fields: [requestedById], references: [id])
+  reviewer    User?  @relation("ApprovalReviewer", fields: [reviewerId], references: [id])
+
+  // ⚠️ SENIOR NOTE: Approval snapshots include amount and discount. An old approval must not silently
+  // authorize a later, larger deal.
+  @@index([tenantId, dealId, status])
+  @@index([tenantId, reviewerId, status])
+}
+
+model Activity {
+  id           String         @id @default(cuid())
+  tenantId     String
+  entityType   EntityType
+  entityId     String
+  assignedToId String
+  type         ActivityType
+  status       ActivityStatus @default(OPEN)
+  subject      String
+  body         String?
+  dueAt        DateTime?
+  reminderSentAt DateTime?
+  completedAt  DateTime?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  tenant     Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  assignedTo User   @relation("ActivityAssignee", fields: [assignedToId], references: [id])
+
+  @@index([tenantId, entityType, entityId])
+  @@index([tenantId, assignedToId, status, dueAt])
+}
+
+model Note {
+  id         String     @id @default(cuid())
+  tenantId   String
+  entityType EntityType
+  entityId   String
+  authorId   String
+  body       String
+  createdAt  DateTime   @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  author User   @relation("NoteAuthor", fields: [authorId], references: [id])
+
+  @@index([tenantId, entityType, entityId, createdAt])
+}
+
+model CustomFieldDefinition {
+  id         String          @id @default(cuid())
+  tenantId   String
+  entityType EntityType
+  key        String
+  label      String
+  type       CustomFieldType
+  options    Json?
+  isRequired Boolean         @default(false)
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+  deletedAt  DateTime?
+
+  tenant Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  values CustomFieldValue[]
+
+  @@unique([tenantId, entityType, key])
+  @@index([tenantId, entityType])
+  @@index([tenantId, deletedAt])
+}
+
+model CustomFieldValue {
+  id           String     @id @default(cuid())
+  tenantId     String
+  definitionId String
+  entityType   EntityType
+  entityId     String
+  value        Json
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  tenant     Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  definition CustomFieldDefinition @relation(fields: [definitionId], references: [id], onDelete: Cascade)
+
+  // ⚠️ SENIOR NOTE: This is intentionally not a database foreign key because one table stores custom values
+  // for multiple entity types. Repositories must verify the target entity inside the same tenant before writing.
+  @@unique([tenantId, entityType, entityId, definitionId])
+  @@index([tenantId, entityType, entityId])
+}
+
+model SavedView {
+  id         String     @id @default(cuid())
+  tenantId   String
+  ownerId    String
+  entityType EntityType
+  name       String
+  filters    Json
+  columns    Json
+  isShared   Boolean    @default(false)
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  owner  User   @relation("SavedViewOwner", fields: [ownerId], references: [id])
+
+  @@index([tenantId, entityType, ownerId])
+  @@index([tenantId, entityType, isShared])
+}
+
+model RecordShare {
+  id               String            @id @default(cuid())
+  tenantId         String
+  entityType       EntityType
+  leadId           String?
+  contactId        String?
+  dealId           String?
+  sharedWithUserId String?
+  sharedWithTeamId String?
+  access           RecordShareAccess @default(READ)
+  createdById      String
+  expiresAt        DateTime?
+  revokedAt        DateTime?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  tenant         Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  lead           Lead?    @relation("LeadRecordShares", fields: [leadId], references: [id], onDelete: Cascade)
+  contact        Contact? @relation("ContactRecordShares", fields: [contactId], references: [id], onDelete: Cascade)
+  deal           Deal?    @relation("DealRecordShares", fields: [dealId], references: [id], onDelete: Cascade)
+  sharedWithUser User?    @relation("RecordShareUser", fields: [sharedWithUserId], references: [id])
+  sharedWithTeam Team?    @relation(fields: [sharedWithTeamId], references: [id])
+  createdBy      User     @relation("RecordShareCreator", fields: [createdById], references: [id])
+
+  // ⚠️ SENIOR NOTE: The service validates that exactly one target record field and one recipient field are set.
+  // Prisma cannot express that polymorphic invariant directly.
+  @@index([tenantId, entityType, leadId])
+  @@index([tenantId, entityType, contactId])
+  @@index([tenantId, entityType, dealId])
+  @@index([tenantId, sharedWithUserId, revokedAt])
+  @@index([tenantId, sharedWithTeamId, revokedAt])
+}
+
+model RecordMerge {
+  id             String     @id @default(cuid())
+  tenantId       String
+  entityType     EntityType
+  sourceEntityId String
+  targetEntityId String
+  mergedById     String
+  strategy       Json
+  createdAt      DateTime   @default(now())
+
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  mergedBy User   @relation("RecordMergeActor", fields: [mergedById], references: [id])
+
+  // ⚠️ SENIOR NOTE: Source/target IDs are intentionally polymorphic. Services must verify the matching
+  // entity repository before this audit record is created.
+  @@index([tenantId, entityType, sourceEntityId])
+  @@index([tenantId, entityType, targetEntityId])
+}
+
+model DomainEvent {
+  id            String            @id @default(cuid())
+  tenantId      String
+  eventType     DomainEventType
+  aggregateType EntityType?
+  aggregateId   String?
+  payload       Json
+  status        DomainEventStatus @default(PENDING)
+  error         String?
+  createdAt     DateTime          @default(now())
+  publishedAt   DateTime?
+
+  tenant     Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  deliveries WebhookDelivery[]
+
+  // ⚠️ SENIOR NOTE: This table is the transactional outbox. Domain writes create events here; workers deliver
+  // them later so external webhook failures do not roll back CRM writes.
+  @@index([status, createdAt])
+  @@index([tenantId, eventType, createdAt])
+}
+
+model WorkflowRule {
+  id         String             @id @default(cuid())
+  tenantId   String
+  createdById String
+  name       String
+  eventType  DomainEventType
+  isActive   Boolean            @default(true)
+  filters    Json?
+  actionType WorkflowActionType
+  actionConfig Json
+  createdAt  DateTime           @default(now())
+  updatedAt  DateTime           @updatedAt
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBy User   @relation("WorkflowRuleCreator", fields: [createdById], references: [id])
+
+  @@index([tenantId, eventType, isActive])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  tenantId  String
+  userId    String
+  type      NotificationType
+  title     String
+  body      String
+  linkUrl   String?
+  metadata  Json?
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation("NotificationRecipient", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, userId, readAt, createdAt])
+}
+
+model WebhookSubscription {
+  id          String                    @id @default(cuid())
+  tenantId    String
+  createdById String
+  url         String
+  secret      String
+  eventTypes  DomainEventType[]
+  status      WebhookSubscriptionStatus @default(ACTIVE)
+  createdAt   DateTime                  @default(now())
+  updatedAt   DateTime                  @updatedAt
+
+  tenant     Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBy  User              @relation("WebhookCreator", fields: [createdById], references: [id])
+  deliveries WebhookDelivery[]
+
+  @@index([tenantId, status])
+}
+
+model WebhookDelivery {
+  id             String                @id @default(cuid())
+  tenantId       String
+  eventId        String
+  subscriptionId String
+  status         WebhookDeliveryStatus @default(PENDING)
+  attemptCount   Int                   @default(0)
+  nextAttemptAt  DateTime              @default(now())
+  lastAttemptAt  DateTime?
+  responseStatus Int?
+  responseBody   String?
+  error          String?
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  tenant       Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  event        DomainEvent         @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  subscription WebhookSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  // ⚠️ SENIOR NOTE: Delivery rows are retry state. They should survive process crashes and never rely on memory.
+  @@unique([eventId, subscriptionId])
+  @@index([status, nextAttemptAt])
+  @@index([tenantId, subscriptionId, status])
+}
+
+model ExportJob {
+  id            String       @id @default(cuid())
+  tenantId      String
+  requestedById String
+  entityType    EntityType
+  status        ExportStatus @default(QUEUED)
+  filters       Json?
+  downloadUrl   String?
+  resultData    String?
+  error         String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  completedAt   DateTime?
+
+  tenant      Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  requestedBy User   @relation("ExportRequester", fields: [requestedById], references: [id])
+
+  @@index([tenantId, entityType, status, createdAt])
+}
+
+model ImportJob {
+  id            String       @id @default(cuid())
+  tenantId      String
+  requestedById String
+  entityType    EntityType
+  status        ImportStatus @default(QUEUED)
+  sourceFileName String
+  columnMapping Json
+  totalRows     Int          @default(0)
+  processedRows Int          @default(0)
+  successRows   Int          @default(0)
+  failedRows    Int          @default(0)
+  error         String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  completedAt   DateTime?
+
+  tenant      Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  requestedBy User           @relation("ImportRequester", fields: [requestedById], references: [id])
+  rows        ImportJobRow[]
+
+  @@index([tenantId, entityType, status, createdAt])
+}
+
+model ImportJobRow {
+  id          String          @id @default(cuid())
+  tenantId    String
+  importJobId String
+  rowNumber   Int
+  status      ImportRowStatus @default(PENDING)
+  rawData     Json
+  errors      Json?
+  entityId    String?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  tenant Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  job    ImportJob @relation(fields: [importJobId], references: [id], onDelete: Cascade)
+
+  @@unique([importJobId, rowNumber])
+  @@index([tenantId, importJobId, status])
+}
+
+model SalesQuota {
+  id          String   @id @default(cuid())
+  tenantId    String
+  userId      String?
+  teamId      String?
+  periodStart DateTime
+  periodEnd   DateTime
+  amount      Decimal  @db.Decimal(12, 2)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User?  @relation("QuotaUser", fields: [userId], references: [id])
+  team   Team?  @relation(fields: [teamId], references: [id])
+
+  @@index([tenantId, periodStart, periodEnd])
+  @@index([tenantId, userId, periodStart])
+  @@index([tenantId, teamId, periodStart])
+}
+
+model AuditLog {
+  id          String     @id @default(cuid())
+  tenantId    String
+  actorUserId String
+  action      String
+  entityType  EntityType?
+  entityId    String?
+  metadata    Json?
+  before       Json?
+  after        Json?
+  createdAt   DateTime   @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  actor  User   @relation("AuditActor", fields: [actorUserId], references: [id])
+
+  @@index([tenantId, entityType, entityId])
+  @@index([tenantId, createdAt])
+}
+
+model SearchDocument {
+  id            String     @id @default(cuid())
+  tenantId      String
+  entityType    EntityType
+  entityId      String
+  ownerId       String?
+  title         String
+  subtitle      String?
+  body          String?
+  status        String?
+  searchableText String
+  deletedAt     DateTime?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, entityType, entityId])
+  @@index([tenantId, entityType, updatedAt])
+  @@index([tenantId, ownerId, deletedAt])
+}
+
+model FeatureFlag {
+  id          String   @id @default(cuid())
+  tenantId    String
+  createdById String
+  key         String
+  enabled     Boolean  @default(false)
+  config      Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBy User   @relation("FeatureFlagCreator", fields: [createdById], references: [id])
+
+  @@unique([tenantId, key])
+  @@index([tenantId, enabled])
+}
+
+model RetentionHold {
+  id          String     @id @default(cuid())
+  tenantId    String
+  createdById String
+  entityType  EntityType
+  entityId    String
+  reason      String
+  expiresAt   DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBy User   @relation("RetentionHoldCreator", fields: [createdById], references: [id])
+
+  @@unique([tenantId, entityType, entityId])
+  @@index([tenantId, entityType, expiresAt])
+}
