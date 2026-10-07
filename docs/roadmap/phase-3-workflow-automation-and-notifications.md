@@ -36,6 +36,8 @@ Choice:
 Use a constrained rule model: event trigger + filter conditions + typed actions.
 
 ## Planned Files
+> **Outcome note (2026-10-06):** every file below exists in `src/` except `src/lib/jobs/workflowWorker.ts`. Rule evaluation landed inside `src/lib/jobs/outboxWorker.ts`, which imports `applyWorkflowRulesForEvent()` from `src/services/workflowRuleService.ts`. See `docs/learning/phase-3-workflow-automation-and-notifications.md` for the shipped flow.
+
 Likely new files:
 - `src/services/workflowRuleService.ts`
 - `src/repositories/workflowRuleRepository.ts`

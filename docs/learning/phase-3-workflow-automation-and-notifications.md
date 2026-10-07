@@ -4,37 +4,37 @@ This phase adds asynchronous business process behavior on top of durable domain 
 
 ## What changed
 
-1. Workflow rules are stored in [src/repositories/workflowRuleRepository.ts](C:/Users/Owner/Desktop/aaa1/src/repositories/workflowRuleRepository.ts) and managed by [src/services/workflowRuleService.ts](C:/Users/Owner/Desktop/aaa1/src/services/workflowRuleService.ts).
-2. Notifications are persisted through [src/repositories/notificationRepository.ts](C:/Users/Owner/Desktop/aaa1/src/repositories/notificationRepository.ts) and exposed through [src/services/notificationService.ts](C:/Users/Owner/Desktop/aaa1/src/services/notificationService.ts).
-3. The outbox worker in [src/lib/jobs/outboxWorker.ts](C:/Users/Owner/Desktop/aaa1/src/lib/jobs/outboxWorker.ts) now runs `applyWorkflowRulesForEvent()` before creating webhook deliveries.
-4. The worker loop in [src/worker.ts](C:/Users/Owner/Desktop/aaa1/src/worker.ts) now also runs [src/lib/jobs/reminderWorker.ts](C:/Users/Owner/Desktop/aaa1/src/lib/jobs/reminderWorker.ts).
+1. Workflow rules are stored in [src/repositories/workflowRuleRepository.ts](../../src/repositories/workflowRuleRepository.ts) and managed by [src/services/workflowRuleService.ts](../../src/services/workflowRuleService.ts).
+2. Notifications are persisted through [src/repositories/notificationRepository.ts](../../src/repositories/notificationRepository.ts) and exposed through [src/services/notificationService.ts](../../src/services/notificationService.ts).
+3. The outbox worker in [src/lib/jobs/outboxWorker.ts](../../src/lib/jobs/outboxWorker.ts) now runs `applyWorkflowRulesForEvent()` before creating webhook deliveries.
+4. The worker loop in [src/worker.ts](../../src/worker.ts) now also runs [src/lib/jobs/reminderWorker.ts](../../src/lib/jobs/reminderWorker.ts).
 
 ## Read this flow first
 
 Flow: lead created -> outbox event -> workflow notification
-1. [src/services/leadService.ts](C:/Users/Owner/Desktop/aaa1/src/services/leadService.ts) - `createLead()` writes the lead, audit row, outbox row, and search doc in one transaction.
-2. [src/services/domainEventService.ts](C:/Users/Owner/Desktop/aaa1/src/services/domainEventService.ts) - `emitDomainEvent()` writes a `DomainEvent`.
-3. [src/lib/jobs/outboxWorker.ts](C:/Users/Owner/Desktop/aaa1/src/lib/jobs/outboxWorker.ts) - `processPendingDomainEvents()` claims the pending event.
-4. [src/services/workflowRuleService.ts](C:/Users/Owner/Desktop/aaa1/src/services/workflowRuleService.ts) - `applyWorkflowRulesForEvent()` loads tenant rules and evaluates filters.
-5. [src/services/notificationService.ts](C:/Users/Owner/Desktop/aaa1/src/services/notificationService.ts) - `createWorkflowNotification()` persists the notification row.
-6. [src/repositories/notificationRepository.ts](C:/Users/Owner/Desktop/aaa1/src/repositories/notificationRepository.ts) - `createNotification()` stores the durable user-facing artifact.
+1. [src/services/leadService.ts](../../src/services/leadService.ts) - `createLead()` writes the lead, audit row, outbox row, and search doc in one transaction.
+2. [src/services/domainEventService.ts](../../src/services/domainEventService.ts) - `emitDomainEvent()` writes a `DomainEvent`.
+3. [src/lib/jobs/outboxWorker.ts](../../src/lib/jobs/outboxWorker.ts) - `processPendingDomainEvents()` claims the pending event.
+4. [src/services/workflowRuleService.ts](../../src/services/workflowRuleService.ts) - `applyWorkflowRulesForEvent()` loads tenant rules and evaluates filters.
+5. [src/services/notificationService.ts](../../src/services/notificationService.ts) - `createWorkflowNotification()` persists the notification row.
+6. [src/repositories/notificationRepository.ts](../../src/repositories/notificationRepository.ts) - `createNotification()` stores the durable user-facing artifact.
 
 ## Why this phase matters
 
 ### Durable trigger first, side effect second
-The key read is [src/lib/jobs/outboxWorker.ts](C:/Users/Owner/Desktop/aaa1/src/lib/jobs/outboxWorker.ts). Automation is not fired directly from a request handler. It is fired from a durable event row that can be retried or claimed by exactly one worker pass.
+The key read is [src/lib/jobs/outboxWorker.ts](../../src/lib/jobs/outboxWorker.ts). Automation is not fired directly from a request handler. It is fired from a durable event row that can be retried or claimed by exactly one worker pass.
 
 That design is the bridge from CRUD app to real SaaS backend.
 
 ### Rule matching stays intentionally boring
-In [src/services/workflowRuleService.ts](C:/Users/Owner/Desktop/aaa1/src/services/workflowRuleService.ts), `matchesWorkflowRule()` only supports:
+In [src/services/workflowRuleService.ts](../../src/services/workflowRuleService.ts), `matchesWorkflowRule()` only supports:
 - aggregate type match
 - exact `payloadEquals` matching
 
 That is a deliberate quality choice. Juniors often want to jump straight to fully dynamic automation scripting. Stronger engineers notice that every step toward "more expressive" makes correctness, auditability, and testing worse.
 
 ### Notification reads are user-owned state
-Look at `markNotificationRead()` in [src/repositories/notificationRepository.ts](C:/Users/Owner/Desktop/aaa1/src/repositories/notificationRepository.ts). The write guard includes:
+Look at `markNotificationRead()` in [src/repositories/notificationRepository.ts](../../src/repositories/notificationRepository.ts). The write guard includes:
 - `tenantId`
 - `userId`
 - `readAt: null`
@@ -43,19 +43,19 @@ That is tiny, but it is the sort of tiny thing that prevents one user from toggl
 
 ## Files to read in order
 
-1. [src/lib/jobs/outboxWorker.ts](C:/Users/Owner/Desktop/aaa1/src/lib/jobs/outboxWorker.ts)  
+1. [src/lib/jobs/outboxWorker.ts](../../src/lib/jobs/outboxWorker.ts)  
    Why: this is the handoff point from domain events to automation and webhooks.
 
-2. [src/services/workflowRuleService.ts](C:/Users/Owner/Desktop/aaa1/src/services/workflowRuleService.ts)  
+2. [src/services/workflowRuleService.ts](../../src/services/workflowRuleService.ts)  
    Why: this is where rule filters, templates, user targeting, and side-effect branching live.
 
-3. [src/repositories/workflowRuleRepository.ts](C:/Users/Owner/Desktop/aaa1/src/repositories/workflowRuleRepository.ts)  
+3. [src/repositories/workflowRuleRepository.ts](../../src/repositories/workflowRuleRepository.ts)  
    Why: shows that rules are tenant configuration, not global app config.
 
-4. [src/lib/jobs/reminderWorker.ts](C:/Users/Owner/Desktop/aaa1/src/lib/jobs/reminderWorker.ts)  
+4. [src/lib/jobs/reminderWorker.ts](../../src/lib/jobs/reminderWorker.ts)  
    Why: time-based reminders are a separate workflow from outbox-driven domain events.
 
-5. [src/services/notificationService.ts](C:/Users/Owner/Desktop/aaa1/src/services/notificationService.ts)  
+5. [src/services/notificationService.ts](../../src/services/notificationService.ts)  
    Why: separates notification persistence from notification policy.
 
 ## What juniors usually miss here
@@ -66,8 +66,8 @@ That is tiny, but it is the sort of tiny thing that prevents one user from toggl
 
 ## What mid-level engineers should notice
 
-1. `applyWorkflowRulesForEvent()` in [src/services/workflowRuleService.ts](C:/Users/Owner/Desktop/aaa1/src/services/workflowRuleService.ts) is pure enough to test but still owns real tenant checks.
-2. [src/lib/jobs/reminderWorker.ts](C:/Users/Owner/Desktop/aaa1/src/lib/jobs/reminderWorker.ts) marks reminder state after notification creation, which is a conscious idempotency tradeoff.
+1. `applyWorkflowRulesForEvent()` in [src/services/workflowRuleService.ts](../../src/services/workflowRuleService.ts) is pure enough to test but still owns real tenant checks.
+2. [src/lib/jobs/reminderWorker.ts](../../src/lib/jobs/reminderWorker.ts) marks reminder state after notification creation, which is a conscious idempotency tradeoff.
 
 ## What seniors worry about
 
@@ -77,7 +77,7 @@ That is tiny, but it is the sort of tiny thing that prevents one user from toggl
 
 ## Review checklist
 
-1. Verify [src/lib/jobs/outboxWorker.ts](C:/Users/Owner/Desktop/aaa1/src/lib/jobs/outboxWorker.ts) only processes claimed events.
-2. Verify [src/services/workflowRuleService.ts](C:/Users/Owner/Desktop/aaa1/src/services/workflowRuleService.ts) validates tenant membership for static users.
-3. Verify [src/repositories/notificationRepository.ts](C:/Users/Owner/Desktop/aaa1/src/repositories/notificationRepository.ts) scopes reads and writes by both tenant and user.
-4. Verify [src/lib/jobs/reminderWorker.ts](C:/Users/Owner/Desktop/aaa1/src/lib/jobs/reminderWorker.ts) cannot permanently skip reminders after a crash.
+1. Verify [src/lib/jobs/outboxWorker.ts](../../src/lib/jobs/outboxWorker.ts) only processes claimed events.
+2. Verify [src/services/workflowRuleService.ts](../../src/services/workflowRuleService.ts) validates tenant membership for static users.
+3. Verify [src/repositories/notificationRepository.ts](../../src/repositories/notificationRepository.ts) scopes reads and writes by both tenant and user.
+4. Verify [src/lib/jobs/reminderWorker.ts](../../src/lib/jobs/reminderWorker.ts) cannot permanently skip reminders after a crash.
